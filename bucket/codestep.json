@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Interactive step-by-step coding courses built with Rust and GPUI",
   "homepage": "https://github.com/saeedhosam/codestep",
   "license": "MIT",
