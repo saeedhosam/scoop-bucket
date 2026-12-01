@@ -1,32 +1,32 @@
 {
-  "version": "0.1.1",
-  "description": "Interactive step-by-step coding courses built with Rust and GPUI",
-  "homepage": "https://github.com/saeedhosam/codestep",
-  "license": "MIT",
-  "architecture": {
-    "64bit": {
-      "url": "https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-v0.1.0-x86_64-windows.zip",
-      "hash": "c318b4475ad488db73644b10ba480d3efe38e288376ad0e1e1e2dfb6195a72e9"
-    }
-  },
-  "bin": "codestep.exe",
-  "shortcuts": [
-    [
-      "codestep.exe",
-      "CodeStep"
-    ]
-  ],
-  "checkver": {
-    "github": "https://github.com/saeedhosam/codestep"
-  },
-  "autoupdate": {
+    "version": "0.1.1",
+    "description": "Interactive step-by-step coding courses built with Rust and GPUI",
+    "homepage": "https://github.com/saeedhosam/codestep",
+    "license": "MIT",
     "architecture": {
-      "64bit": {
-        "url": "https://github.com/saeedhosam/codestep/releases/download/v$version/codestep-v$version-x86_64-windows.zip",
-        "hash": {
-          "url": "$url.sha256"
+        "64bit": {
+            "url": "https://github.com/saeedhosam/codestep/releases/download/v0.1.1/codestep-v0.1.1-x86_64-windows.zip",
+            "hash": "db9c6425fb995cdf420d350d90c1acd56299981eb8eb5e88ab04ffb6ccb1c85f"
         }
-      }
+    },
+    "bin": "codestep.exe",
+    "shortcuts": [
+        [
+            "codestep.exe",
+            "CodeStep"
+        ]
+    ],
+    "checkver": {
+        "github": "https://github.com/saeedhosam/codestep"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/saeedhosam/codestep/releases/download/v$version/codestep-v$version-x86_64-windows.zip",
+                "hash": {
+                    "url": "$url.sha256"
+                }
+            }
+        }
     }
-  }
 }
