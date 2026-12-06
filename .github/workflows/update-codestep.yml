@@ -1,0 +1,142 @@
+name: Update CodeStep Scoop manifests
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/update-codestep.yml]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: update-codestep-manifests
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'saeedhosam/scoop-bucket' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      UPSTREAM: saeedhosam/codestep
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for a stable release and verify Windows assets
+        id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          def curl(url, *args):
+              return subprocess.check_output([
+                  "curl", "--fail", "--silent", "--show-error", "--location",
+                  "--retry", "3", "--connect-timeout", "15", "--max-time", "180",
+                  *args, url,
+              ])
+
+          upstream = os.environ["UPSTREAM"]
+          release = json.loads(curl(f"https://api.github.com/repos/{upstream}/releases/latest"))
+          tag = release["tag_name"]
+          if release["draft"] or release["prerelease"] or not re.fullmatch(
+              r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag
+          ):
+              raise SystemExit(f"Unexpected stable release tag: {tag!r}")
+
+          version = tag.removeprefix("v")
+          def semver(value):
+              return tuple(map(int, value.split(".")))
+
+          apps = ("codestep", "codestep-studio")
+          paths = {app: Path("bucket") / f"{app}.json" for app in apps}
+          manifests = {
+              app: json.loads(path.read_text(encoding="utf-8"))
+              for app, path in paths.items()
+          }
+          target = semver(version)
+          current = [semver(manifest["version"]) for manifest in manifests.values()]
+          if any(found > target for found in current):
+              print(f"Leaving the bucket alone: a manifest is already newer than {tag}.")
+              raise SystemExit(0)
+          if all(found == target for found in current):
+              print(f"Both Scoop manifests already point to {tag}.")
+              raise SystemExit(0)
+
+          branch = f"release/codestep-{tag}"
+          existing = subprocess.check_output([
+              "gh", "pr", "list", "--repo", os.environ["GITHUB_REPOSITORY"],
+              "--head", branch, "--base", "main", "--state", "all",
+              "--limit", "1", "--json", "url", "--jq", ".[0].url // empty",
+          ], text=True).strip()
+          if existing:
+              print(f"Scoop PR already exists: {existing}")
+              raise SystemExit(0)
+
+          with tempfile.TemporaryDirectory() as directory:
+              for app, manifest in manifests.items():
+                  name = f"{app}-{tag}-x86_64-windows.zip"
+                  url = f"https://github.com/{upstream}/releases/download/{tag}/{name}"
+                  fields = curl(f"{url}.sha256").decode("ascii").split()
+                  if (len(fields) != 2 or not re.fullmatch(r"[a-fA-F0-9]{64}", fields[0])
+                          or fields[1].lstrip("*") != name):
+                      raise SystemExit(f"Invalid checksum file: {name}.sha256")
+                  archive = Path(directory) / name
+                  curl(url, "--output", str(archive))
+                  with archive.open("rb") as source:
+                      actual = hashlib.file_digest(source, "sha256").hexdigest()
+                  if actual != fields[0].lower():
+                      raise SystemExit(f"Checksum mismatch: {name}")
+                  manifest["version"] = version
+                  manifest["architecture"]["64bit"].update(url=url, hash=actual)
+
+          # Neither manifest is written until both downloads have passed verification.
+          for app, path in paths.items():
+              path.write_text(json.dumps(manifests[app], indent=2, ensure_ascii=False) + "\n",
+                              encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"tag={tag}", file=output)
+          PY
+
+      - name: Open one pull request for the release
+        if: steps.prepare.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          branch="release/codestep-$TAG"
+          ref="refs/heads/$branch"
+          files=(bucket/codestep.json bucket/codestep-studio.json)
+
+          if [[ -n "$(git ls-remote --heads origin "$ref")" ]]; then
+            # A previous run may have pushed this branch but failed before creating a PR.
+            git fetch --no-tags origin "$ref"
+            if ! git diff --quiet FETCH_HEAD -- "${files[@]}"; then
+              echo "::error::Existing release branch has different manifests; inspect it before retrying."
+              exit 1
+            fi
+          else
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m "Update CodeStep Scoop manifests to $TAG" -- "${files[@]}"
+            git push origin "HEAD:$ref"
+          fi
+
+          if ! gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base main \
+            --title "Update CodeStep and CodeStep Studio to $TAG" \
+            --body "Updates both manifests using the verified Windows ZIPs from https://github.com/$UPSTREAM/releases/tag/$TAG."; then
+            echo "::error::Couldn't open the PR. Check the error above and confirm the bucket allows GitHub Actions to create pull requests, then rerun."
+            exit 1
+          fi
