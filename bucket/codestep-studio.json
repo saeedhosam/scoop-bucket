@@ -1,12 +1,12 @@
 {
-  "version": "0.1.20",
+  "version": "0.1.22",
   "description": "Course authoring studio for CodeStep built with Rust and GPUI",
   "homepage": "https://github.com/saeedhosam/codestep",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/saeedhosam/codestep/releases/download/v0.1.20/codestep-studio-v0.1.20-x86_64-windows.zip",
-      "hash": "9ae55b73816d7cf73f68bcc2476fa90b1b0ab0cfda851911ba78a45425308f25"
+      "url": "https://github.com/saeedhosam/codestep/releases/download/v0.1.22/codestep-studio-v0.1.22-x86_64-windows.zip",
+      "hash": "ea615161c0fde6171da2c073fec5213614d9bebec611f6d9839f1ab6b430e636"
     }
   },
   "bin": "codestep-studio.exe",
