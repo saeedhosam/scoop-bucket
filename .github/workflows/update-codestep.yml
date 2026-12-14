@@ -1,4 +1,4 @@
-name: Update CodeStep Scoop manifests
+name: Update CodeStep Scoop manifest
 
 on:
   push:
@@ -66,19 +66,15 @@ jobs:
           def semver(value):
               return tuple(map(int, value.split(".")))
 
-          apps = ("codestep", "codestep-studio")
-          paths = {app: Path("bucket") / f"{app}.json" for app in apps}
-          manifests = {
-              app: json.loads(path.read_text(encoding="utf-8"))
-              for app, path in paths.items()
-          }
+          path = Path("bucket/codestep.json")
+          manifest = json.loads(path.read_text(encoding="utf-8"))
+          current = semver(manifest["version"])
           target = semver(version)
-          current = [semver(manifest["version"]) for manifest in manifests.values()]
-          if any(found > target for found in current):
-              print(f"Leaving the bucket alone: a manifest is already newer than {tag}.")
+          if current > target:
+              print(f"Leaving the bucket alone: CodeStep is already newer than {tag}.")
               raise SystemExit(0)
-          if all(found == target for found in current):
-              print(f"Both Scoop manifests already point to {tag}.")
+          if current == target:
+              print(f"The CodeStep Scoop manifest already points to {tag}.")
               raise SystemExit(0)
 
           branch = f"release/codestep-{tag}"
@@ -91,27 +87,23 @@ jobs:
               print(f"Scoop PR already exists: {existing}")
               raise SystemExit(0)
 
+          name = f"codestep-{tag}-x86_64-windows.zip"
+          url = f"https://github.com/{upstream}/releases/download/{tag}/{name}"
+          fields = curl(f"{url}.sha256").decode("ascii").split()
+          if (len(fields) != 2 or not re.fullmatch(r"[a-fA-F0-9]{64}", fields[0])
+                  or fields[1].lstrip("*") != name):
+              raise SystemExit(f"Invalid checksum file: {name}.sha256")
           with tempfile.TemporaryDirectory() as directory:
-              for app, manifest in manifests.items():
-                  name = f"{app}-{tag}-x86_64-windows.zip"
-                  url = f"https://github.com/{upstream}/releases/download/{tag}/{name}"
-                  fields = curl(f"{url}.sha256").decode("ascii").split()
-                  if (len(fields) != 2 or not re.fullmatch(r"[a-fA-F0-9]{64}", fields[0])
-                          or fields[1].lstrip("*") != name):
-                      raise SystemExit(f"Invalid checksum file: {name}.sha256")
-                  archive = Path(directory) / name
-                  curl(url, "--output", str(archive))
-                  with archive.open("rb") as source:
-                      actual = hashlib.file_digest(source, "sha256").hexdigest()
-                  if actual != fields[0].lower():
-                      raise SystemExit(f"Checksum mismatch: {name}")
-                  manifest["version"] = version
-                  manifest["architecture"]["64bit"].update(url=url, hash=actual)
-
-          # Neither manifest is written until both downloads have passed verification.
-          for app, path in paths.items():
-              path.write_text(json.dumps(manifests[app], indent=2, ensure_ascii=False) + "\n",
-                              encoding="utf-8")
+              archive = Path(directory) / name
+              curl(url, "--output", str(archive))
+              with archive.open("rb") as source:
+                  actual = hashlib.file_digest(source, "sha256").hexdigest()
+          if actual != fields[0].lower():
+              raise SystemExit(f"Checksum mismatch: {name}")
+          manifest["version"] = version
+          manifest["architecture"]["64bit"].update(url=url, hash=actual)
+          path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+                          encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               print(f"tag={tag}", file=output)
           PY
@@ -126,25 +118,25 @@ jobs:
           set -euo pipefail
           branch="release/codestep-$TAG"
           ref="refs/heads/$branch"
-          files=(bucket/codestep.json bucket/codestep-studio.json)
+          files=(bucket/codestep.json)
 
           if [[ -n "$(git ls-remote --heads origin "$ref")" ]]; then
             # A previous run may have pushed this branch but failed before creating a PR.
             git fetch --no-tags origin "$ref"
             if ! git diff --quiet FETCH_HEAD -- "${files[@]}"; then
-              echo "::error::Existing release branch has different manifests; inspect it before retrying."
+              echo "::error::Existing release branch has a different CodeStep manifest; inspect it before retrying."
               exit 1
             fi
           else
             git -c user.name='github-actions[bot]' \
                 -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-                commit -m "Update CodeStep Scoop manifests to $TAG" -- "${files[@]}"
+                commit -m "Update CodeStep Scoop manifest to $TAG" -- "${files[@]}"
             git push origin "HEAD:$ref"
           fi
 
           if ! gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base main \
-            --title "Update CodeStep and CodeStep Studio to $TAG" \
-            --body "Updates both manifests using the verified Windows ZIPs from https://github.com/$UPSTREAM/releases/tag/$TAG."; then
+            --title "Update CodeStep to $TAG" \
+            --body "Updates the learner manifest using the verified Windows ZIP from https://github.com/$UPSTREAM/releases/tag/$TAG."; then
             echo "::error::Couldn't open the PR. Check the error above and confirm the bucket allows GitHub Actions to create pull requests, then rerun."
             exit 1
           fi
