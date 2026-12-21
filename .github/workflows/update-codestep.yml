@@ -1,9 +1,6 @@
 name: Update CodeStep Scoop manifests
 
 on:
-  push:
-    branches: [main]
-    paths: [.github/workflows/update-codestep.yml]
   workflow_dispatch:
 
 concurrency:
